@@ -325,3 +325,138 @@ def test_history_is_sent_and_followup_search_uses_previous_question(docs):
     assert "**Kaynaklar:**" not in seen["prompt"].split("Belge parçaları")[0]
     # Kısa takip sorusu önceki soruyla birlikte arandığı için staj belgesi bulunmalı
     assert "[1] (Kaynak: staj.md)" in seen["prompt"]
+
+
+# --- hibrit arama (BM25) ---
+
+def test_tokenize_turkish_stems_codes_and_articles():
+    from asistan.bm25 import tokenize
+
+    assert tokenize("Stajın ve stajlarda") == ["stajı", "stajl"]  # 5 harf kök, "ve" atıldı
+    assert tokenize("BLM1011 dersinden F0 aldım, ortalama 2,00") == [
+        "blm1011", "dersi", "f0", "aldım", "ortal", "2.00"]
+    # "MADDE 30" ile "30. maddesi" aynı özel kelimeye dönüşür
+    assert "madde#30" in tokenize("MADDE 30 – (1) Mazeret sınavı")
+    assert "madde#30" in tokenize("Yönetmeliğin 30. maddesi ne diyor?")
+
+
+def test_rrf_rewards_items_ranked_high_in_both_lists():
+    from asistan.bm25 import rrf
+
+    merged = [i for i, _ in rrf([[1, 2, 3], [3, 1, 4]])]
+    assert merged[0] == 1 and merged[1] == 3 and set(merged) == {1, 2, 3, 4}
+
+
+def test_hybrid_search_finds_exact_course_code(tmp_path):
+    d = tmp_path / "docs"
+    d.mkdir()
+    for i in range(8):
+        (d / f"ders{i}.md").write_text(f"Ders tanımı {i}: haftalık ders saati ve kredi bilgisi.", encoding="utf-8")
+    (d / "kod.md").write_text("BLM1011 kodlu Bilgisayar Bilimlerine Giriş dersi.", encoding="utf-8")
+
+    emb = FakeEmbedder()
+    index = build_index(d, emb, 1000, 200)
+    q = "BLM1011 kaç kredi?"
+    hits = index.hybrid_search(q, emb.embed_query(q), 3)
+    assert hits[0].chunk.source == "kod.md"
+
+
+# --- yemek menüsü ---
+
+def menu_item(d, lunch="<p>SEBZE ÇORBA(100kcal)</p><p>PİLAV(350kcal)</p>"):
+    return {"date": d.strftime("%d-%m-%Y"), "lunch_menu": lunch, "lunch2_menu": "",
+            "dinner_menu": "<p>AKŞAM</p><p>KÖY ÇORBA(115kcal)</p>", "dinner2_menu": None}
+
+
+def test_html_items_cleans_menu_text():
+    from asistan.canli import html_items
+
+    assert html_items("<p>EZOGELİN ÇORBA(195kcal)</p><p>TAVUK &amp; PİLAV</p><p></p>") == [
+        "EZOGELİN ÇORBA (195 kcal)", "TAVUK & PİLAV"]
+    assert html_items(None) == []
+
+
+def test_food_menu_formats_days_caches_and_crosses_months():
+    from datetime import date
+
+    from asistan.canli import FoodMenu
+
+    calls = []
+    data = {
+        "202612": [menu_item(date(2026, 12, 30)), {"date": "bozuk"}],
+        "202701": [menu_item(date(2027, 1, 1), "<p>MANTI(400kcal)</p>")],
+    }
+
+    def fetch(url):
+        calls.append(url)
+        return data[url.split("list_date=")[1][:6]]
+
+    menu = FoodMenu(days=4, ttl_minutes=60, fetch=fetch)
+    text = menu.chunk(date(2026, 12, 30)).text
+    assert "30 Aralık 2026 Çarşamba (bugün):" in text
+    assert "- Öğle yemeği: SEBZE ÇORBA (100 kcal), PİLAV (350 kcal)" in text
+    assert "- Akşam yemeği: KÖY ÇORBA (115 kcal)" in text  # "AKŞAM" başlık satırı atıldı
+    assert "alternatif" not in text  # boş alternatif menüler yazılmaz
+    assert "1 Ocak 2027 Cuma:\n- Öğle yemeği: MANTI (400 kcal)" in text  # ay geçişi
+    assert "31 Aralık 2026 Perşembe:\n- Bu gün için menü yayınlanmamış" in text
+    assert len(calls) == 2
+
+    menu.chunk(date(2026, 12, 30))
+    assert len(calls) == 2  # önbellekten geldi, siteye tekrar gidilmedi
+
+
+def test_food_menu_uses_stale_cache_or_reports_outage():
+    from datetime import date
+
+    from asistan.canli import FoodMenu
+
+    state = {"ok": True}
+
+    def fetch(url):
+        if not state["ok"]:
+            raise TimeoutError("site yanıt vermedi")
+        return [menu_item(date(2026, 12, 1))]
+
+    menu = FoodMenu(days=1, ttl_minutes=0, fetch=fetch)  # ttl 0: her seferinde yenilemeye çalış
+    assert "SEBZE ÇORBA" in menu.chunk(date(2026, 12, 1)).text
+    state["ok"] = False
+    assert "SEBZE ÇORBA" in menu.chunk(date(2026, 12, 1)).text  # eski veri kullanıldı
+
+    broken = FoodMenu(days=1, fetch=fetch)
+    assert "ulaşılamadı" in broken.chunk(date(2026, 12, 1)).text
+
+
+def test_food_menu_matches_food_questions_only():
+    from asistan.canli import FoodMenu
+
+    m = FoodMenu(fetch=lambda u: [])
+    assert m.matches("Yarın YEMEKHANEDE ne var?")
+    assert m.matches("Bugün öğlen çorba ne?")
+    assert not m.matches("Zorunlu staj kaç iş günü?")
+
+
+def test_assistant_adds_live_menu_and_today(docs):
+    from datetime import date, datetime
+
+    from asistan.canli import TZ, FoodMenu
+
+    seen = {}
+
+    def gen(system, prompt):
+        seen["prompt"] = prompt
+        return "Bugün mercimek çorbası var [1]."
+
+    menu = FoodMenu(days=2, fetch=lambda u: [menu_item(date(2026, 12, 14), "<p>MERCİMEK ÇORBA</p>")])
+    emb = FakeEmbedder()
+    a = rag.Assistant(build_index(docs, emb, 1000, 200), emb, gen, top_k=3, live_sources=[menu],
+                      clock=lambda: datetime(2026, 12, 14, 12, 5, tzinfo=TZ))
+
+    out = a.answer("Bugün yemekhanede ne var?")
+    assert seen["prompt"].startswith("Bugünün tarihi: 14 Aralık 2026 Pazartesi, saat 12:05 (İstanbul)")
+    assert "[1] (Kaynak: YTÜ SKS yemek menüsü (sks.yildiz.edu.tr, güncel))" in seen["prompt"]
+    assert "MERCİMEK ÇORBA" in seen["prompt"]
+    assert out.endswith("1. YTÜ SKS yemek menüsü (sks.yildiz.edu.tr, güncel)")
+
+    a.answer("Zorunlu staj kaç iş günü?")
+    assert "yemek menüsü" not in seen["prompt"]  # ilgisiz soruda menü eklenmez
+    assert "Bugünün tarihi" in seen["prompt"]  # tarih her zaman var

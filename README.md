@@ -17,16 +17,19 @@ sorularını **kaynağıyla birlikte** cevaplayan bir chatbot. Maliyeti 0 TL.
 ## Nasıl çalışıyor?
 
 ```
- docs/ içindeki PDF'ler
+ docs/ içindeki PDF, Word, Excel
         │  1. Metni çıkar, ~1000 karakterlik parçalara böl
         ▼
  Embedding modeli (yerel, ücretsiz)  ──►  index/  (parçalar + vektörler)
                                              │
- Öğrencinin sorusu ──► vektöre çevir ──► 2. En yakın 6 parçayı bul
+ Öğrencinin sorusu ─┬─► vektör arama (anlam) ─┐
+                    └─► BM25 (anahtar kelime) ─┴─► 2. İkisini birleştir, en iyi 6 parça
+                                             │
+     Soru yemekle ilgiliyse ──► sks.yildiz.edu.tr'den güncel menü (canlı)
                                              │
                                              ▼
-                          3. Gemini: "Sadece bu parçalara dayanarak cevapla,
-                                      her bilginin kaynağını [1] diye göster"
+                          3. Gemini: "Bugün 14 Aralık Pazartesi. Sadece bu parçalara
+                                      dayanarak cevapla, kaynağını [1] diye göster"
                                              │
                                              ▼
                           Cevap + Kaynaklar (dosya adı, sayfa no)
@@ -41,6 +44,8 @@ için modeli yeniden eğitmek gerekmez, PDF'i `docs/` klasörüne atmak yeterlid
 | Arayüz | Gradio | Ücretsiz |
 | Embedding | `intfloat/multilingual-e5-small` (Türkçe destekli, bilgisayarda çalışır) | Ücretsiz, kota yok |
 | Vektör arama | numpy (ayrı bir veritabanı gerekmez) | Ücretsiz |
+| Anahtar kelime arama | BM25, kendi yazdığımız ~80 satır (ek paket yok) | Ücretsiz |
+| Yemek menüsü | YTÜ SKS sitesinin menü servisi, 3 saatte bir yenilenir | Ücretsiz |
 | Cevap üretme | Google Gemini API (`gemini-3.5-flash`, yedek: `flash-lite`) | Ücretsiz katman |
 | Yayınlama | Hugging Face Spaces (CPU basic) | Ücretsiz |
 
@@ -52,7 +57,9 @@ build_index.py      İndeksi oluşturur ve arama kalitesini test eder
 asistan/
   config.py         Tüm ayarlar (ortam değişkeniyle değiştirilebilir)
   loader.py         PDF/Word/Excel/TXT/MD okuma ve parçalara bölme
-  index.py          Embedding, kaydetme/yükleme, arama
+  index.py          Embedding, kaydetme/yükleme, vektör + hibrit arama
+  bm25.py           Anahtar kelime araması (BM25) ve sonuçları birleştirme (RRF)
+  canli.py          Canlı kaynaklar: SKS yemek menüsü
   rag.py            Prompt, Gemini çağrısı, kaynak gösterme, hata mesajları
 docs/               ← Belgeleri buraya koyun
 tests/              Testler (internet ve API anahtarı gerektirmez)
@@ -158,6 +165,23 @@ Hepsi ortam değişkeniyle (Hugging Face'te "Variables") değiştirilebilir:
 | `TOP_K` | `6` | Her soruda modele gönderilen parça sayısı |
 | `CHUNK_SIZE` / `CHUNK_OVERLAP` | `1000` / `200` | Parça boyutu ve örtüşme (karakter) |
 | `DOCS_DIR` / `INDEX_DIR` | `docs` / `index` | Klasör yolları |
+| `MENU_AKTIF` | `1` | `0` yaparsanız yemek menüsü hiç çekilmez |
+| `MENU_GUN` | `7` | Bugünden itibaren kaç günlük menü gösterilsin |
+| `MENU_YENILEME_DK` | `180` | Menü siteden kaç dakikada bir yeniden çekilsin |
+
+## Arama nasıl seçiliyor? (ölçüm)
+
+Gerçek YTÜ belgeleriyle 13 soruda, cevabı içeren parçanın kaçıncı sırada bulunduğu
+ölçüldü (Aralık 2026). Modele ilk 6 parça gidiyor.
+
+| Yöntem | İlk 6'da | İlk sırada | Zayıf olduğu yer |
+|---|---|---|---|
+| Sadece vektör arama | 12/13 | 9/13 | "Yönetmeliğin 30. maddesi" → 11. sırada |
+| Hibrit (vektör + BM25) | **13/13** | 8/13 | — ("30. madde" 3., "Madde 24" 1. sırada) |
+
+Madde numaraları için ayrıca "MADDE 30" ile "30. maddesi" aynı kabul ediliyor.
+Yeni belge ya da yöntem eklediğinizde bu ölçümü tekrarlamanız iyi olur
+(bkz. Geliştirme fikirleri → Değerlendirme seti).
 
 ## Testler
 
@@ -174,7 +198,8 @@ Testler gerçek model indirmez ve Gemini'ye istek atmaz, saniyeler içinde biter
       işe yarayacak şey budur.
 - [ ] Gelen 👍/👎 geri bildirimlerini (`.gradio/flagged/`) inceleyip yanlış cevapları düzeltin.
 - [ ] Taranmış PDF'ler için OCR desteği (ör. `pytesseract`).
-- [ ] Yemekhane menüsü gibi sık değişen bilgileri siteden otomatik çekme.
+- [x] Yemekhane menüsünü siteden otomatik çekme (`asistan/canli.py`).
+- [x] Hibrit arama: vektör + BM25 (`asistan/bm25.py`).
+- [ ] Başka canlı kaynaklar: duyurular, ring servisi saatleri, kütüphane çalışma saatleri.
+      `canli.py`'deki `FoodMenu` örnek alınarak eklenebilir.
 - [ ] Telegram veya Discord botu olarak da yayınlama.
-- [ ] Hibrit arama: vektör aramanın yanına anahtar kelime araması (BM25) ekleyerek madde
-      numarası ve ders kodu gibi tam eşleşmeleri iyileştirme.

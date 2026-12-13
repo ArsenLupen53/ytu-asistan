@@ -50,6 +50,12 @@ CHUNK_OVERLAP = int(os.getenv("CHUNK_OVERLAP", "200"))
 # Her soruda modele gönderilecek en alakalı parça sayısı
 TOP_K = int(os.getenv("TOP_K", "6"))
 
+# Yemekhane menüsü: kaç günlük menü gösterilsin, siteden kaç dakikada bir yenilensin.
+# MENU_AKTIF=0 yaparsanız menü hiç çekilmez.
+MENU_AKTIF = os.getenv("MENU_AKTIF", "1") != "0"
+MENU_GUN = int(os.getenv("MENU_GUN", "7"))
+MENU_YENILEME_DK = float(os.getenv("MENU_YENILEME_DK", "180"))
+
 # Sohbet geçmişinden modele gönderilecek en fazla mesaj sayısı
 HISTORY_TURNS = int(os.getenv("HISTORY_TURNS", "6"))
 

@@ -6,6 +6,7 @@ Yerelde çalıştırmak için:  python app.py
 import gradio as gr
 
 from asistan import config
+from asistan.canli import FoodMenu, now
 from asistan.index import E5Embedder, load_or_build
 from asistan.rag import Assistant, gemini_generator
 
@@ -24,7 +25,17 @@ def create_assistant() -> Assistant:
     if not key:
         print("UYARI: GEMINI_API_KEY ayarlı değil, sorular cevaplanamayacak.")
     generate = gemini_generator(key, config.GEMINI_MODELS) if key else None
-    return Assistant(index, embedder, generate, config.TOP_K)
+
+    live = []
+    if config.MENU_AKTIF:
+        menu = FoodMenu(days=config.MENU_GUN, ttl_minutes=config.MENU_YENILEME_DK)
+        try:  # açılışta bir kez çek, sorun varsa hemen görünsün
+            n = sum(1 for _, item in menu.upcoming(now().date()) if item)
+            print(f"Yemek menüsü çekildi: önümüzdeki {config.MENU_GUN} günün {n} tanesinde menü var")
+        except Exception as e:
+            print(f"UYARI: Yemek menüsü şu an çekilemedi ({type(e).__name__}), soru gelince tekrar denenecek.")
+        live.append(menu)
+    return Assistant(index, embedder, generate, config.TOP_K, live_sources=live)
 
 
 assistant = create_assistant()
@@ -42,7 +53,8 @@ demo = gr.ChatInterface(
     title="🎓 YTÜ Asistanı",
     description=(
         "Yönetmelik, akademik takvim ve diğer resmi belgelere dayanarak cevap verir, "
-        "her cevapta kaynağını gösterir. Önemli konularda ilgili birimden teyit edin.\n\n"
+        "her cevapta kaynağını gösterir. Yemekhane menüsünü SKS sitesinden canlı çeker. "
+        "Önemli konularda ilgili birimden teyit edin.\n\n"
         f"**Yüklü belgeler:** {doc_list}"
     ),
     examples=[
@@ -50,6 +62,7 @@ demo = gr.ChatInterface(
         "Zorunlu staj kaç iş günü?",
         "Mezun olmak için genel not ortalaması en az kaç olmalı?",
         "Bütünleme sınavına kimler girebilir?",
+        "Yarın yemekhanede ne var?",
     ],
     run_examples_on_click=True,
     cache_examples=False,

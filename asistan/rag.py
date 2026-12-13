@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import re
+from datetime import datetime
 from typing import Callable
 
 from . import config
+from .canli import LiveSource, now, tarih_yazi
 from .index import Embedder, Hit, Index
 
 SYSTEM_PROMPT = """\
@@ -20,6 +22,9 @@ Kurallar:
 - Kısa ve net cevap ver. Gerekirse madde işareti kullan.
 - Öğrenci hangi dilde sorduysa o dilde cevap ver (genelde Türkçe).
 - Belgeler değişmiş olabileceği için önemli konularda öğrenciye ilgili birimden teyit etmesini öner.
+- "Bugün", "yarın", "bu hafta" gibi ifadeleri sana verilen bugünün tarihine göre yorumla.
+- Kaynağında "güncel" yazan parçalar (ör. yemek menüsü) siteden az önce çekilmiştir; bu
+  konularda onları esas al.
 """
 
 NO_DOCS = (
@@ -118,8 +123,9 @@ def message_text(content) -> str:
     return ""
 
 
-def build_prompt(question: str, hits: list[Hit], history: list[dict]) -> str:
-    parts = []
+def build_prompt(question: str, hits: list[Hit], history: list[dict], when: datetime | None = None) -> str:
+    when = when or now()
+    parts = [f"Bugünün tarihi: {tarih_yazi(when.date())}, saat {when:%H:%M} (İstanbul)"]
     past = format_history(history, config.HISTORY_TURNS)
     if past:
         parts.append(f"Önceki konuşma:\n{past}")
@@ -153,11 +159,14 @@ def search_query(question: str, history: list[dict]) -> str:
 
 
 class Assistant:
-    def __init__(self, index: Index, embedder: Embedder, generate: Generator | None, top_k: int):
+    def __init__(self, index: Index, embedder: Embedder, generate: Generator | None, top_k: int,
+                 live_sources: list[LiveSource] | None = None, clock: Callable[[], datetime] = now):
         self.index = index
         self.embedder = embedder
         self.generate = generate
         self.top_k = top_k
+        self.live_sources = live_sources or []
+        self.clock = clock
 
     def answer(self, question: str, history: list[dict] | None = None) -> str:
         history = history or []
@@ -169,9 +178,13 @@ class Assistant:
         if self.generate is None:
             return NO_KEY
 
-        query_vec = self.embedder.embed_query(search_query(question, history))
-        hits = self.index.search(query_vec, self.top_k)
-        prompt = build_prompt(question, hits, history)
+        when = self.clock()
+        query = search_query(question, history)
+        hits = self.index.hybrid_search(query, self.embedder.embed_query(query), self.top_k)
+        # Soru canlı bir kaynakla ilgiliyse (ör. yemek menüsü) güncel halini en başa ekle
+        live = [Hit(src.chunk(when.date()), 1.0) for src in self.live_sources if src.matches(query)]
+        hits = live + hits
+        prompt = build_prompt(question, hits, history, when)
 
         try:
             answer = self.generate(SYSTEM_PROMPT, prompt).strip()

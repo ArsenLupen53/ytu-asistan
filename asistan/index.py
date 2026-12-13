@@ -13,6 +13,7 @@ from typing import Protocol
 
 import numpy as np
 
+from .bm25 import BM25, rrf, tr_lower
 from .loader import Chunk, fingerprint, list_documents, load_chunks
 
 
@@ -21,12 +22,6 @@ class Embedder(Protocol):
 
     def embed_passages(self, texts: list[str]) -> np.ndarray: ...
     def embed_query(self, text: str) -> np.ndarray: ...
-
-
-def tr_lower(text: str) -> str:
-    """Türkçe kurallarıyla küçük harf (İ→i, I→ı). Resmi belgelerdeki
-    'DERSLERİNİN BAŞLANGICI' gibi büyük harfli satırlar böyle daha iyi bulunuyor."""
-    return text.replace("İ", "i").replace("I", "ı").lower()
 
 
 class E5Embedder:
@@ -44,7 +39,8 @@ class E5Embedder:
         self.prefixed = "e5" in model_name.lower()
 
     def _encode(self, texts: list[str]) -> np.ndarray:
-        # Sadece arama için küçük harfe çevriliyor; modele giden metin orijinal kalıyor.
+        # Sadece arama için Türkçe küçük harfe çevriliyor (İ→i, I→ı); modele giden metin
+        # orijinal kalıyor. 'DERSLERİNİN BAŞLANGICI' gibi büyük harfli satırlar böyle bulunuyor.
         return self.model.encode(
             [tr_lower(t) for t in texts], batch_size=32, normalize_embeddings=True,
             show_progress_bar=len(texts) > 64,
@@ -70,6 +66,14 @@ class Index:
         self.chunks = chunks
         self.vectors = vectors
         self.meta = meta
+        self._bm25: BM25 | None = None
+
+    @property
+    def bm25(self) -> BM25:
+        # Diske kaydetmeye gerek yok: birkaç bin parça için saniyenin altında kuruluyor.
+        if self._bm25 is None:
+            self._bm25 = BM25([c.text for c in self.chunks])
+        return self._bm25
 
     def __len__(self) -> int:
         return len(self.chunks)
@@ -80,6 +84,16 @@ class Index:
         scores = self.vectors @ query_vec
         top = np.argsort(-scores)[:k]
         return [Hit(self.chunks[i], float(scores[i])) for i in top]
+
+    def hybrid_search(self, query: str, query_vec: np.ndarray, k: int, pool: int = 50) -> list[Hit]:
+        """Vektör arama + BM25, RRF ile birleştirilmiş. Skor RRF puanıdır."""
+        if not self.chunks:
+            return []
+        vec_rank = list(np.argsort(-(self.vectors @ query_vec))[:pool])
+        kw_scores = self.bm25.scores(query)
+        kw_rank = [i for i in sorted(range(len(kw_scores)), key=lambda i: -kw_scores[i])[:pool]
+                   if kw_scores[i] > 0]
+        return [Hit(self.chunks[i], s) for i, s in rrf([vec_rank, kw_rank])[:k]]
 
     # --- kaydet / yükle ---
 

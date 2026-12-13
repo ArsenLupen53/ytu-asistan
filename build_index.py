@@ -34,9 +34,9 @@ def main() -> None:
 
     if args.ara:
         print(f"\n'{args.ara}' için en yakın parçalar:")
-        for hit in index.search(embedder.embed_query(args.ara), config.TOP_K):
+        for hit in index.hybrid_search(args.ara, embedder.embed_query(args.ara), config.TOP_K):
             preview = " ".join(hit.chunk.text.split())[:160]
-            print(f"\n  [{hit.score:.3f}] {hit.chunk.label()}\n  {preview}…")
+            print(f"\n  [{hit.score:.4f}] {hit.chunk.label()}\n  {preview}…")
 
 
 if __name__ == "__main__":
