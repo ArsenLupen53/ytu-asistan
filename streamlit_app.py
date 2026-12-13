@@ -58,6 +58,9 @@ with st.sidebar:
         st.rerun()
     st.caption("Cevaplar resmi belgelere dayanır ama hata olabilir. "
                "Önemli konularda ilgili birimden teyit edin.")
+    st.caption("Bu, YTÜ'nün resmi bir hizmeti değildir. [YTÜ MATE](https://ytumate.com) "
+               "AR-GE ekibinin açık kaynak öğrenci projesidir. "
+               "[Kaynak kod](https://github.com/ArsenLupen53/ytu-asistan)")
 
 st.title("🎓 YTÜ Asistanı")
 st.caption("Yönetmelik, akademik takvim ve diğer resmi belgelere dayanarak cevap verir, "
