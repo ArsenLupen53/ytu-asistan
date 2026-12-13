@@ -5,6 +5,25 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
+
+def load_env_file(path: Path) -> None:
+    """Proje klasöründeki .env dosyasını okur (ANAHTAR=değer satırları).
+    Gerçek ortam değişkenleri varsa onlar geçerli kalır. .env git'e gönderilmez."""
+    if not path.is_file():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip().removeprefix("export ").strip()
+        value = value.strip().strip('"').strip("'")
+        if key:
+            os.environ.setdefault(key, value)
+
+
+load_env_file(ROOT / ".env")
+
 # Belgelerin durduğu klasör (PDF, TXT, MD)
 DOCS_DIR = Path(os.getenv("DOCS_DIR", ROOT / "docs"))
 
@@ -15,9 +34,14 @@ INDEX_DIR = Path(os.getenv("INDEX_DIR", ROOT / "index"))
 # Türkçe dahil 100'den fazla dili destekler.
 EMBED_MODEL = os.getenv("EMBED_MODEL", "intfloat/multilingual-e5-small")
 
-# Cevabı yazan Gemini modeli. "gemini-flash-latest" her zaman en güncel
-# Flash modelini gösteren bir takma addır; ücretsiz katmanda kullanılabilir.
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-flash-latest")
+# Cevabı yazan Gemini modelleri, virgülle ayrılmış öncelik sırası. İlki kaldırılmışsa
+# (404) ya da kotası dolmuşsa (429) sıradakine geçilir. Lite modelin kotası ayrı olduğu
+# için ücretsiz katmanda yedek olarak işe yarar. Güncel liste: ai.google.dev/gemini-api/docs/models
+GEMINI_MODELS = [
+    m.strip()
+    for m in os.getenv("GEMINI_MODEL", "gemini-3.5-flash,gemini-3.5-flash-lite").split(",")
+    if m.strip()
+]
 
 # Parçalama ayarları (karakter cinsinden)
 CHUNK_SIZE = int(os.getenv("CHUNK_SIZE", "1000"))

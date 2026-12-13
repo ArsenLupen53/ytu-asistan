@@ -171,6 +171,25 @@ def test_turkish_lowercase():
     assert tr_lower("GÜZ YARIYILI DERSLERİNİN BAŞLANGICI") == "güz yarıyılı derslerinin başlangıcı"
 
 
+def test_env_file(tmp_path, monkeypatch):
+    from asistan.config import load_env_file
+
+    monkeypatch.delenv("DENEME_A", raising=False)
+    monkeypatch.delenv("DENEME_B", raising=False)
+    monkeypatch.setenv("DENEME_C", "gercek")
+    (tmp_path / ".env").write_text(
+        '# yorum\nDENEME_A=bir=iki\nexport DENEME_B="tırnaklı"\nDENEME_C=dosyadan\n\nbozuk satır\n',
+        encoding="utf-8",
+    )
+    load_env_file(tmp_path / ".env")
+    import os
+
+    assert os.environ["DENEME_A"] == "bir=iki"
+    assert os.environ["DENEME_B"] == "tırnaklı"
+    assert os.environ["DENEME_C"] == "gercek"  # gerçek ortam değişkeni ezilmez
+    load_env_file(tmp_path / "yok.env")  # dosya yoksa hata vermez
+
+
 # --- indeks ---
 
 def test_search_finds_relevant_chunk(docs):
@@ -242,6 +261,44 @@ def test_quota_and_errors_are_friendly(docs):
 
     assert make_assistant(docs, quota).answer("staj?") == rag.QUOTA
     assert "ConnectionError" in make_assistant(docs, boom).answer("staj?")
+
+
+class FakeAPIError(Exception):
+    def __init__(self, code):
+        self.code = code
+
+
+def test_model_fallback():
+    calls = []
+
+    def call_with(outcomes):
+        def call(model, system, contents):
+            calls.append(model)
+            result = outcomes[model]
+            if isinstance(result, int):
+                raise FakeAPIError(result)
+            return result
+        return call
+
+    # İlk model kaldırılmış (404) -> ikinciye geç
+    gen = rag.with_fallback(["a", "b"], call_with({"a": 404, "b": "cevap"}), FakeAPIError)
+    assert gen("s", "c") == "cevap" and calls == ["a", "b"]
+
+    # Sunucu geçici olarak meşgul (503) -> ikinciye geç
+    gen = rag.with_fallback(["a", "b"], call_with({"a": 503, "b": "cevap"}), FakeAPIError)
+    assert gen("s", "c") == "cevap"
+
+    # İkisinin de kotası dolu -> kullanıcıya kota mesajı
+    gen = rag.with_fallback(["a", "b"], call_with({"a": 429, "b": 429}), FakeAPIError)
+    with pytest.raises(rag.QuotaExceeded):
+        gen("s", "c")
+
+    # Başka bir hata (ör. geçersiz anahtar 400) -> diğer modeli boşuna deneme
+    calls.clear()
+    gen = rag.with_fallback(["a", "b"], call_with({"a": 400, "b": "cevap"}), FakeAPIError)
+    with pytest.raises(FakeAPIError):
+        gen("s", "c")
+    assert calls == ["a"]
 
 
 def test_missing_key_docs_and_empty_question(docs, tmp_path):

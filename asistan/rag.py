@@ -44,24 +44,44 @@ class QuotaExceeded(Exception):
     pass
 
 
-def gemini_generator(api_key: str, model: str) -> Generator:
+def gemini_generator(api_key: str, models: list[str]) -> Generator:
     from google import genai
     from google.genai import errors, types
 
     client = genai.Client(api_key=api_key)
 
-    def generate(system: str, contents: str) -> str:
-        try:
-            resp = client.models.generate_content(
-                model=model,
-                contents=contents,
-                config=types.GenerateContentConfig(system_instruction=system, temperature=0.2),
-            )
-        except errors.APIError as e:
-            if e.code == 429:
-                raise QuotaExceeded() from e
-            raise
+    def call(model: str, system: str, contents: str) -> str:
+        resp = client.models.generate_content(
+            model=model,
+            contents=contents,
+            config=types.GenerateContentConfig(system_instruction=system, temperature=0.2),
+        )
         return resp.text or ""
+
+    return with_fallback(models, call, errors.APIError)
+
+
+def with_fallback(models: list[str], call, api_error=Exception) -> Generator:
+    """Modelleri sırayla dener: model yoksa (404), kotası dolduysa (429) ya da Google
+    tarafında geçici bir sorun varsa (5xx, ör. 503 aşırı yük) sıradakine geçer."""
+
+    def generate(system: str, contents: str) -> str:
+        quota_hit = False
+        last_error: Exception | None = None
+        for model in models:
+            try:
+                return call(model, system, contents)
+            except api_error as e:
+                code = getattr(e, "code", None)
+                if code == 429:
+                    quota_hit = True
+                elif not (code == 404 or (isinstance(code, int) and code >= 500)):
+                    raise
+                print(f"Gemini modeli '{model}' kullanılamadı ({code}), sıradakine geçiliyor.")
+                last_error = e
+        if quota_hit:
+            raise QuotaExceeded()
+        raise last_error or RuntimeError("Hiç Gemini modeli tanımlı değil (GEMINI_MODEL).")
 
     return generate
 

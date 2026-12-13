@@ -23,7 +23,7 @@ def create_assistant() -> Assistant:
     key = config.gemini_api_key()
     if not key:
         print("UYARI: GEMINI_API_KEY ayarlı değil, sorular cevaplanamayacak.")
-    generate = gemini_generator(key, config.GEMINI_MODEL) if key else None
+    generate = gemini_generator(key, config.GEMINI_MODELS) if key else None
     return Assistant(index, embedder, generate, config.TOP_K)
 
 

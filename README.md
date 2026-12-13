@@ -41,7 +41,7 @@ için modeli yeniden eğitmek gerekmez, PDF'i `docs/` klasörüne atmak yeterlid
 | Arayüz | Gradio | Ücretsiz |
 | Embedding | `intfloat/multilingual-e5-small` (Türkçe destekli, bilgisayarda çalışır) | Ücretsiz, kota yok |
 | Vektör arama | numpy (ayrı bir veritabanı gerekmez) | Ücretsiz |
-| Cevap üretme | Google Gemini API (`gemini-flash-latest`) | Ücretsiz katman |
+| Cevap üretme | Google Gemini API (`gemini-3.5-flash`, yedek: `flash-lite`) | Ücretsiz katman |
 | Yayınlama | Hugging Face Spaces (CPU basic) | Ücretsiz |
 
 ## Proje yapısı
@@ -115,10 +115,15 @@ pip install -r requirements.txt
 python build_index.py --ara "ders bırakma son gün"
 ```
 
+Anahtarı proje klasöründe `.env` adlı bir dosyaya yaz (bu dosya git'e gönderilmez):
+
+```
+GEMINI_API_KEY=buraya-anahtarin
+```
+
 Uygulamayı başlat:
 
 ```bash
-export GEMINI_API_KEY="buraya-anahtarin"     # Windows: set GEMINI_API_KEY=...
 python app.py
 ```
 
@@ -148,7 +153,7 @@ Hepsi ortam değişkeniyle (Hugging Face'te "Variables") değiştirilebilir:
 | Değişken | Varsayılan | Açıklama |
 |---|---|---|
 | `GEMINI_API_KEY` | — | **Zorunlu.** Gemini API anahtarı |
-| `GEMINI_MODEL` | `gemini-flash-latest` | Kullanılacak Gemini modeli |
+| `GEMINI_MODEL` | `gemini-3.5-flash,gemini-3.5-flash-lite` | Gemini modelleri, öncelik sırasıyla. İlki kaldırılmışsa ya da kotası dolduysa sıradakine geçer |
 | `EMBED_MODEL` | `intfloat/multilingual-e5-small` | Daha iyi arama için `intfloat/multilingual-e5-base` (daha yavaş) |
 | `TOP_K` | `6` | Her soruda modele gönderilen parça sayısı |
 | `CHUNK_SIZE` / `CHUNK_OVERLAP` | `1000` / `200` | Parça boyutu ve örtüşme (karakter) |
