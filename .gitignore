@@ -3,6 +3,6 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .gradio/
-index/
 .env
 .DS_Store
+.streamlit/secrets.toml

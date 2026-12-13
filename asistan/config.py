@@ -30,9 +30,10 @@ DOCS_DIR = Path(os.getenv("DOCS_DIR", ROOT / "docs"))
 # Hazırlanan arama indeksinin kaydedildiği klasör
 INDEX_DIR = Path(os.getenv("INDEX_DIR", ROOT / "index"))
 
-# Embedding modeli: yerelde çalışır, ücretsizdir, API kotası harcamaz.
-# Türkçe dahil 100'den fazla dili destekler.
-EMBED_MODEL = os.getenv("EMBED_MODEL", "intfloat/multilingual-e5-small")
+# Embedding modeli: intfloat/multilingual-e5-small'ın ONNX sürümü. Bilgisayarda çalışır,
+# ücretsizdir, API kotası harcamaz, Türkçe dahil 100'den fazla dili destekler.
+# Daha iyi arama için "Xenova/multilingual-e5-base" (daha yavaş, daha çok bellek).
+EMBED_MODEL = os.getenv("EMBED_MODEL", "Xenova/multilingual-e5-small")
 
 # Cevabı yazan Gemini modelleri, virgülle ayrılmış öncelik sırası. İlki kaldırılmışsa
 # (404) ya da kotası dolmuşsa (429) sıradakine geçilir. Lite modelin kotası ayrı olduğu

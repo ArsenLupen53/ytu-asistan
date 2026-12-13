@@ -1,0 +1,16 @@
+{
+  "embed_model": "Xenova/multilingual-e5-small/onnx/model_quantized.onnx+onnx-1",
+  "fingerprint": "2f5c6966863168ff149b13302f980d3dd3afc212697eeaa856bc4596a2087788",
+  "chunk_size": 1000,
+  "chunk_overlap": 200,
+  "documents": [
+    "akademik-takvim-2026-2027.xlsx",
+    "bitirme-calismasi-ilkeleri.docx",
+    "cift-anadal-yan-dal-yonergesi-2026.pdf",
+    "ders-kayit-esaslari.docx",
+    "sinav-sonuclarina-itiraz-esaslari.docx",
+    "sinav-yonergesi.docx",
+    "staj-yonergesi.docx",
+    "yonetmelik-onlisans-lisans.pdf"
+  ]
+}

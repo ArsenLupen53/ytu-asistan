@@ -1,14 +1,3 @@
----
-title: YTÜ Asistanı
-emoji: 🎓
-colorFrom: blue
-colorTo: indigo
-sdk: gradio
-sdk_version: 6.33.0
-app_file: app.py
-pinned: false
----
-
 # 🎓 YTÜ Asistanı
 
 Yönetmelik, akademik takvim, staj esasları gibi okul belgelerini okuyup öğrencilerin
@@ -41,19 +30,20 @@ için modeli yeniden eğitmek gerekmez, PDF'i `docs/` klasörüne atmak yeterlid
 
 | Parça | Ne kullanılıyor | Ücret |
 |---|---|---|
-| Arayüz | Gradio | Ücretsiz |
-| Embedding | `intfloat/multilingual-e5-small` (Türkçe destekli, bilgisayarda çalışır) | Ücretsiz, kota yok |
+| Arayüz | Streamlit | Ücretsiz |
+| Embedding | `multilingual-e5-small`, sıkıştırılmış ONNX sürümü (Türkçe destekli, PyTorch gerekmez) | Ücretsiz, kota yok |
 | Vektör arama | numpy (ayrı bir veritabanı gerekmez) | Ücretsiz |
 | Anahtar kelime arama | BM25, kendi yazdığımız ~80 satır (ek paket yok) | Ücretsiz |
 | Yemek menüsü | YTÜ SKS sitesinin menü servisi, 3 saatte bir yenilenir | Ücretsiz |
 | Cevap üretme | Google Gemini API (`gemini-3.5-flash`, yedek: `flash-lite`) | Ücretsiz katman |
-| Yayınlama | Hugging Face Spaces (CPU basic) | Ücretsiz |
+| Yayınlama | Streamlit Community Cloud | Ücretsiz |
 
 ## Proje yapısı
 
 ```
-app.py              Gradio arayüzü (Hugging Face bunu çalıştırır)
+streamlit_app.py    Streamlit arayüzü (Streamlit Cloud bunu çalıştırır)
 build_index.py      İndeksi oluşturur ve arama kalitesini test eder
+index/              Hazır arama indeksi (sunucu belgeleri yeniden okumasın diye repoda)
 asistan/
   config.py         Tüm ayarlar (ortam değişkeniyle değiştirilebilir)
   loader.py         PDF/Word/Excel/TXT/MD okuma ve parçalara bölme
@@ -72,8 +62,8 @@ tests/              Testler (internet ve API anahtarı gerektirmez)
 3. Kredi kartı **istemez**. Ücretsiz katmanda limit dolarsa uygulama "yarın tekrar dene"
    der, fatura çıkmaz. Güncel limitleri AI Studio'daki rate limit sayfasından görebilirsin.
 
-> Anahtarı kimseyle paylaşma, GitHub'a veya koda yazma. Sadece ortam değişkeni ya da
-> Hugging Face "Secret" olarak ekle.
+> Anahtarı kimseyle paylaşma, GitHub'a veya koda yazma. Bilgisayarda `.env` dosyasına,
+> Streamlit Cloud'da "Secrets" bölümüne ekle.
 
 ## 2. Belgeleri topla
 
@@ -131,37 +121,59 @@ GEMINI_API_KEY=buraya-anahtarin
 Uygulamayı başlat:
 
 ```bash
-python app.py
+streamlit run streamlit_app.py
 ```
 
-Tarayıcıda http://localhost:7860 adresini aç.
+Tarayıcıda http://localhost:8501 adresi kendiliğinden açılır.
 
-İlk çalıştırmada embedding modeli (~470 MB) bir kez indirilir. Sonraki açılışlarda
+İlk çalıştırmada embedding modeli (~120 MB) bir kez indirilir. Sonraki açılışlarda
 belgeler değişmediyse indeks diskten yüklenir, değiştiyse kendiliğinden yeniden oluşturulur.
 
-## 4. Herkese açık yayınla (Hugging Face Spaces, ücretsiz)
+## 4. Herkese açık yayınla (Streamlit Community Cloud, ücretsiz)
 
-1. https://huggingface.co adresinde hesap aç (kulüp adına bir organizasyon da açabilirsiniz).
-2. **New Space**: SDK olarak **Gradio** seç, donanım olarak **CPU basic (free)** seç.
-3. Space'in **Files** sekmesinden **Add file → Upload files** ile şunları yükle:
-   `app.py`, `requirements.txt`, `README.md`, `asistan/` klasörü ve `docs/` klasörü.
-   (Web arayüzünden yüklemek PDF gibi büyük dosyaları kendisi halleder.)
-4. **Settings → Variables and secrets → New secret** yolunu izle:
-   ad `GEMINI_API_KEY`, değer olarak anahtarını gir.
-5. Space kendiliğinden kurulup açılır. Link `https://huggingface.co/spaces/<kullanici>/<space-adi>` olur.
+> Neden Hugging Face değil: 2026 ortasından beri Hugging Face, Gradio uygulamalarını
+> ücretsiz planda çalıştırmıyor (PRO abonelik istiyor).
 
-Belge eklemek için `docs/` klasörüne yeni PDF yüklemen yeterli, Space yeniden başlar ve
-indeksi günceller.
+Streamlit Cloud uygulamayı doğrudan GitHub reposundan çalıştırır. Repoya yeni kod
+gönderdiğinizde site kendiliğinden güncellenir.
+
+1. https://share.streamlit.io adresine **GitHub hesabınla** gir (repo hangi hesaptaysa onunla).
+   İlk girişte Streamlit'in GitHub reposuna erişmesine izin ver; repo gizliyse bu şart.
+2. **Create app → Deploy a public app from GitHub** (ya da "Yup, I have an app"):
+   - Repository: `kullanici/ytu-asistan`
+   - Branch: `main`
+   - Main file path: `streamlit_app.py`
+   - App URL: istediğin adı seç (ör. `ytu-asistan`)
+3. **Advanced settings**:
+   - Python version: **3.12**
+   - Secrets kutusuna şunu yaz:
+     ```
+     GEMINI_API_KEY = "buraya-anahtarin"
+     ```
+4. **Deploy** de. İlk kurulum birkaç dakika sürer. Link `https://<ad>.streamlit.app` olur.
+
+Bilmen gerekenler:
+- Uygulama bir süre kullanılmazsa uykuya geçer. Sonraki ziyarette "uyandır" butonuyla
+  1-2 dakikada açılır.
+- Uygulamayı kimlerin görebileceğini sağ alttaki **Share** menüsünden ayarlarsın: sadece
+  davet ettiklerin ya da herkese açık. Gizli repo olsa bile uygulama herkese açık yapılabilir,
+  bu durumda kod görünmez, sadece sohbet ekranı görünür.
+- Ücretsiz planda bellek sınırlı (yaklaşık 1 GB). Uygulama hazır indeksle yaklaşık 500 MB
+  kullanıyor, bu yüzden `index/` klasörü repoda duruyor.
+
+**Belge eklerken:** Yeni belgeyi `docs/` klasörüne koy, bilgisayarda
+`python build_index.py` çalıştır, sonra `docs/` ve `index/` klasörlerini GitHub'a gönder.
+İndeksi bilgisayarda hazırlamak, sunucunun bellek sınırına takılmasını önler.
 
 ## Ayarlar
 
-Hepsi ortam değişkeniyle (Hugging Face'te "Variables") değiştirilebilir:
+Hepsi ortam değişkeniyle, `.env` dosyasıyla ya da Streamlit Cloud'da "Secrets" bölümünden değiştirilebilir:
 
 | Değişken | Varsayılan | Açıklama |
 |---|---|---|
 | `GEMINI_API_KEY` | — | **Zorunlu.** Gemini API anahtarı |
 | `GEMINI_MODEL` | `gemini-3.5-flash,gemini-3.5-flash-lite` | Gemini modelleri, öncelik sırasıyla. İlki kaldırılmışsa ya da kotası dolduysa sıradakine geçer |
-| `EMBED_MODEL` | `intfloat/multilingual-e5-small` | Daha iyi arama için `intfloat/multilingual-e5-base` (daha yavaş) |
+| `EMBED_MODEL` | `Xenova/multilingual-e5-small` | Daha iyi arama için `Xenova/multilingual-e5-base` (daha yavaş, daha çok bellek) |
 | `TOP_K` | `6` | Her soruda modele gönderilen parça sayısı |
 | `CHUNK_SIZE` / `CHUNK_OVERLAP` | `1000` / `200` | Parça boyutu ve örtüşme (karakter) |
 | `DOCS_DIR` / `INDEX_DIR` | `docs` / `index` | Klasör yolları |
@@ -196,7 +208,7 @@ Testler gerçek model indirmez ve Gemini'ye istek atmaz, saniyeler içinde biter
 - [ ] **Değerlendirme seti:** 30-50 gerçek öğrenci sorusu ve doğru cevapları. Her
       değişiklikten sonra kaç tanesini doğru bildiğini ölçün. AR-GE sunumunda en çok
       işe yarayacak şey budur.
-- [ ] Gelen 👍/👎 geri bildirimlerini (`.gradio/flagged/`) inceleyip yanlış cevapları düzeltin.
+- [ ] Cevaplara 👍/👎 butonu ekleyip (`st.feedback`) yanlış cevapları toplayın ve düzeltin.
 - [ ] Taranmış PDF'ler için OCR desteği (ör. `pytesseract`).
 - [x] Yemekhane menüsünü siteden otomatik çekme (`asistan/canli.py`).
 - [x] Hibrit arama: vektör + BM25 (`asistan/bm25.py`).
