@@ -33,16 +33,55 @@ def create_assistant() -> Assistant:
     return Assistant(index, embedder, None, config.TOP_K, live_sources=live)
 
 
-def api_key() -> str | None:
-    """Streamlit Cloud'da anahtar "Secrets" bölümünden, bilgisayarda .env dosyasından gelir."""
+KEY_NAMES = ("GEMINI_API_KEY", "GOOGLE_API_KEY")
+SECRETS_EXAMPLE = 'GEMINI_API_KEY = "anahtarın"'
+
+
+def _find_key(secrets: dict) -> str | None:
+    """Anahtarı büyük/küçük harfe bakmadan, [bölüm] başlıklarının altında da arar."""
+    for name, value in secrets.items():
+        if isinstance(value, dict):
+            found = _find_key(value)
+            if found:
+                return found
+        elif str(name).strip().upper() in KEY_NAMES and str(value).strip():
+            return str(value).strip()
+    return None
+
+
+def _all_names(secrets: dict) -> list[str]:
+    names = []
+    for name, value in secrets.items():
+        names += [f"{name}.{n}" for n in _all_names(value)] if isinstance(value, dict) else [name]
+    return names
+
+
+def api_key() -> tuple[str | None, str | None]:
+    """(anahtar, sorun). Streamlit Cloud'da anahtar "Secrets" bölümünden, bilgisayarda
+    .env dosyasından gelir. Anahtar yoksa "sorun" yayınlayan kişiye ne yapacağını söyler;
+    anahtarın değerini asla göstermez."""
     try:
-        for name in ("GEMINI_API_KEY", "GOOGLE_API_KEY"):
-            value = str(st.secrets.get(name, "")).strip()
-            if value:
-                return value
-    except Exception:  # secrets dosyası yoksa ya da bozuksa Streamlit hata fırlatır
-        pass
-    return config.gemini_api_key()
+        secrets = st.secrets.to_dict()
+        problem = None
+    except Exception as e:  # Secrets hiç yoksa ya da yazımı bozuksa Streamlit hata fırlatır
+        secrets = {}
+        if "pars" in str(e).lower() or "toml" in str(e).lower():
+            problem = ("Secrets kutusundaki yazı okunamıyor (biçim hatası). En sık neden anahtarın "
+                       "tırnak içinde olmaması ya da düz tırnak (\") yerine eğri tırnak (“ ”) "
+                       f"kullanılması. Kutuyu temizleyip sadece şu satırı yazın: `{SECRETS_EXAMPLE}`")
+        else:
+            problem = ("Secrets boş görünüyor. Kutuya şu satırı yazıp **Save** deyin, bir dakika "
+                       f"bekleyip sayfayı yenileyin: `{SECRETS_EXAMPLE}`")
+    key = _find_key(secrets) or config.gemini_api_key()
+    if key:
+        return key, None
+    if problem is None:
+        names = _all_names(secrets)
+        problem = (f"Secrets'ta şu adlar var: {', '.join(f'`{n}`' for n in names)}, ama "
+                   f"`GEMINI_API_KEY` yok ya da boş. Satırı tam olarak şöyle yazın: `{SECRETS_EXAMPLE}`"
+                   if names else
+                   f"Secrets boş görünüyor. Kutuya şu satırı yazıp **Save** deyin: `{SECRETS_EXAMPLE}`")
+    return None, problem
 
 
 @st.cache_resource
@@ -53,7 +92,7 @@ def generator_for(key: str):
 assistant = create_assistant()
 # Anahtar her açılışta yeniden okunur: Secrets'a sonradan eklenen ya da değiştirilen
 # anahtar, uygulamayı yeniden başlatmadan devreye girer.
-key = api_key()
+key, key_problem = api_key()
 assistant.generate = generator_for(key) if key else None
 
 with st.sidebar:
@@ -77,6 +116,9 @@ st.caption("Yönetmelik, akademik takvim ve diğer resmi belgelere dayanarak cev
            "her cevapta kaynağını gösterir. Yemekhane menüsünü SKS sitesinden canlı çeker.")
 
 INTERRUPTED = "_(Bu soru cevaplanırken yeni soru geldiği için yarıda kaldı. Tekrar sorabilirsin.)_"
+
+if key_problem:
+    st.warning("**Gemini API anahtarı bulunamadı.** " + key_problem, icon="🔑")
 
 if "messages" not in st.session_state:
     st.session_state.messages = []
