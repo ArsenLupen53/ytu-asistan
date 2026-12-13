@@ -32,14 +32,28 @@ NO_DOCS = (
     "PDF dosyalarını koyup uygulamayı yeniden başlatın."
 )
 NO_KEY = (
-    "Gemini API anahtarı bulunamadı. `GEMINI_API_KEY` ortam değişkenini ayarlayın "
-    "(Hugging Face Spaces'te: Settings → Variables and secrets)."
+    "Gemini API anahtarı bulunamadı. Uygulamayı yayınlayan kişi anahtarı eklemeli: "
+    "Streamlit Cloud'da **Manage app → ⋮ → Settings → Secrets** bölümüne "
+    '`GEMINI_API_KEY = "anahtar"` yazıp kaydetmeli (tırnaklar dahil). '
+    "Bilgisayarda çalıştırıyorsanız `.env` dosyasına `GEMINI_API_KEY=anahtar` yazın."
 )
 QUOTA = (
     "Şu an ücretsiz kullanım limitine ulaşıldı. Lütfen birkaç dakika sonra tekrar deneyin; "
     "günlük limit dolduysa yarın tekrar çalışacak."
 )
+BAD_KEY = (
+    "Gemini API anahtarı geçersiz ya da silinmiş. Uygulamayı yayınlayan kişi "
+    "https://aistudio.google.com/apikey adresinden anahtarı kontrol edip Streamlit Cloud'da "
+    "**Settings → Secrets** bölümünde güncellemeli."
+)
 ERROR = "Bir hata oluştu, lütfen tekrar deneyin. (Ayrıntı: {})"
+
+
+def is_bad_key(error: Exception) -> bool:
+    """Google'ın 'anahtar geçersiz / yetkisiz' hatalarını tanır."""
+    code = getattr(error, "code", None)
+    text = str(error)
+    return code in (401, 403) or "API_KEY_INVALID" in text or "API key not valid" in text
 
 # Generator: (sistem_talimatı, içerik) -> cevap metni. Testlerde sahte bir tane veriliyor.
 Generator = Callable[[str, str], str]
@@ -191,7 +205,7 @@ class Assistant:
         except QuotaExceeded:
             return QUOTA
         except Exception as e:  # ağ hatası vb. — kullanıcıya göster, uygulama çökmesin
-            return ERROR.format(type(e).__name__)
+            return BAD_KEY if is_bad_key(e) else ERROR.format(type(e).__name__)
 
         sources = cited_sources(answer, hits)
         if sources:

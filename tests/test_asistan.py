@@ -460,3 +460,17 @@ def test_assistant_adds_live_menu_and_today(docs):
     a.answer("Zorunlu staj kaç iş günü?")
     assert "yemek menüsü" not in seen["prompt"]  # ilgisiz soruda menü eklenmez
     assert "Bugünün tarihi" in seen["prompt"]  # tarih her zaman var
+
+
+def test_bad_api_key_message(docs):
+    class FakeClientError(Exception):
+        code = 400
+
+    def bad_key(system, prompt):
+        raise FakeClientError("400 INVALID_ARGUMENT. API key not valid. reason: API_KEY_INVALID")
+
+    def forbidden(system, prompt):
+        err = Exception("permission denied"); err.code = 403; raise err
+
+    assert make_assistant(docs, bad_key).answer("staj?") == rag.BAD_KEY
+    assert make_assistant(docs, forbidden).answer("staj?") == rag.BAD_KEY

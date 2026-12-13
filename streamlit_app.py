@@ -3,18 +3,9 @@
 Bilgisayarda çalıştırmak için:  streamlit run streamlit_app.py
 """
 
-import os
-
 import streamlit as st
 
 st.set_page_config(page_title="YTÜ Asistanı", page_icon="🎓")
-
-# Streamlit Cloud'da anahtar "Secrets" bölümünden gelir; bilgisayarda .env dosyasından.
-try:
-    if "GEMINI_API_KEY" in st.secrets and not os.getenv("GEMINI_API_KEY"):
-        os.environ["GEMINI_API_KEY"] = st.secrets["GEMINI_API_KEY"]
-except Exception:  # secrets dosyası yoksa Streamlit hata fırlatır; .env kullanılır
-    pass
 
 from asistan import config  # noqa: E402
 from asistan.canli import FoodMenu  # noqa: E402
@@ -38,13 +29,32 @@ def create_assistant() -> Assistant:
     )
     print(f"İndeks {'yeniden oluşturuldu' if rebuilt else 'diskten yüklendi'}: "
           f"{len(index.meta['documents'])} belge, {len(index)} parça")
-    key = config.gemini_api_key()
-    generate = gemini_generator(key, config.GEMINI_MODELS) if key else None
     live = [FoodMenu(days=config.MENU_GUN, ttl_minutes=config.MENU_YENILEME_DK)] if config.MENU_AKTIF else []
-    return Assistant(index, embedder, generate, config.TOP_K, live_sources=live)
+    return Assistant(index, embedder, None, config.TOP_K, live_sources=live)
+
+
+def api_key() -> str | None:
+    """Streamlit Cloud'da anahtar "Secrets" bölümünden, bilgisayarda .env dosyasından gelir."""
+    try:
+        for name in ("GEMINI_API_KEY", "GOOGLE_API_KEY"):
+            value = str(st.secrets.get(name, "")).strip()
+            if value:
+                return value
+    except Exception:  # secrets dosyası yoksa ya da bozuksa Streamlit hata fırlatır
+        pass
+    return config.gemini_api_key()
+
+
+@st.cache_resource
+def generator_for(key: str):
+    return gemini_generator(key, config.GEMINI_MODELS)
 
 
 assistant = create_assistant()
+# Anahtar her açılışta yeniden okunur: Secrets'a sonradan eklenen ya da değiştirilen
+# anahtar, uygulamayı yeniden başlatmadan devreye girer.
+key = api_key()
+assistant.generate = generator_for(key) if key else None
 
 with st.sidebar:
     st.subheader("Yüklü belgeler")
